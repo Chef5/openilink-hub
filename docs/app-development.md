@@ -414,7 +414,9 @@ POST /bot/v1/message/send
 |---|---|---|
 | `type` | No | `text` (default), `image`, `video`, `file` |
 | `content` | Yes* | Text content (*required for text type) |
-| `to` | No | 指定接收人（默认发给 Bot 自身，由 Bot 转发） |
+| `to` | No | Recipient user ID |
+| `to_user_id` | No | Same as `to` (OpeniLink public docs name); if both are set, `to` wins |
+| `context_token` | No | iLink reply context; if omitted, Hub uses the latest stored context for this bot |
 | `url` | No | Media URL |
 | `base64` | No | Base64-encoded media data |
 | `filename` | No | Filename for media |

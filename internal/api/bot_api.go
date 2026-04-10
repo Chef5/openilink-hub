@@ -26,7 +26,9 @@ func generateTraceID() string {
 	return "tr_" + hex.EncodeToString(b)
 }
 
-// handleBotAPISend handles POST /bot/v1/messages/send.
+// handleBotAPISend handles POST /bot/v1/messages/send (and /bot/v1/message/send).
+// Accepts documented App API fields: to_user_id (alias of to), optional context_token
+// (otherwise filled from the latest stored inbound message for this bot).
 func (s *Server) handleBotAPISend(w http.ResponseWriter, r *http.Request) {
 	inst := installationFromContext(r.Context())
 	if inst == nil {
@@ -42,17 +44,24 @@ func (s *Server) handleBotAPISend(w http.ResponseWriter, r *http.Request) {
 
 	// Parse request body
 	var req struct {
-		To       string `json:"to"`
-		Type     string `json:"type"`
-		Content  string `json:"content"`
-		URL      string `json:"url"`
-		Base64   string `json:"base64"`
-		FileName string `json:"filename"`
-		TraceID  string `json:"trace_id"`
+		To           string `json:"to"`
+		ToUserID     string `json:"to_user_id"`
+		ContextToken string `json:"context_token"`
+		Type         string `json:"type"`
+		Content      string `json:"content"`
+		URL          string `json:"url"`
+		Base64       string `json:"base64"`
+		FileName     string `json:"filename"`
+		TraceID      string `json:"trace_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		botAPIError(w, "invalid request body", http.StatusBadRequest)
 		return
+	}
+
+	recipient := strings.TrimSpace(req.To)
+	if recipient == "" {
+		recipient = strings.TrimSpace(req.ToUserID)
 	}
 
 	if req.Type == "" {
@@ -101,12 +110,14 @@ func (s *Server) handleBotAPISend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Auto-fill context_token from latest message if not available
-	contextToken := s.Store.GetLatestContextToken(inst.BotID)
+	contextToken := strings.TrimSpace(req.ContextToken)
+	if contextToken == "" {
+		contextToken = s.Store.GetLatestContextToken(inst.BotID)
+	}
 
 	// Build outbound message
 	outMsg := provider.OutboundMessage{
-		Recipient:    req.To,
+		Recipient:    recipient,
 		ContextToken: contextToken,
 	}
 
@@ -192,7 +203,7 @@ func (s *Server) handleBotAPISend(w http.ResponseWriter, r *http.Request) {
 	s.Store.SaveMessage(&store.Message{
 		BotID:       inst.BotID,
 		Direction:   "outbound",
-		ToUserID:    req.To,
+		ToUserID:    recipient,
 		MessageType: 2,
 		ItemList:    itemList,
 		MediaStatus: mediaStatus,
@@ -208,7 +219,7 @@ func (s *Server) handleBotAPISend(w http.ResponseWriter, r *http.Request) {
 		spanAttrs := map[string]any{
 			"app.name":      inst.AppName,
 			"reply.type":    req.Type,
-			"reply.to":      req.To,
+			"reply.to":      recipient,
 			"reply.content": replyContent,
 		}
 		if mediaKey != "" {
